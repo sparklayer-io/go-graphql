@@ -2,6 +2,7 @@ package graphql_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -116,8 +117,25 @@ func TestClient_Query_errorStatusCode(t *testing.T) {
 	if err == nil {
 		t.Fatal("got error: nil, want: non-nil")
 	}
-	if got, want := err.Error(), `non-200 OK status code: 500 Internal Server Error body: "important message\n"`; got != want {
+	if got, want := err.Error(), `non-200 OK status code: 500 Internal Server Error`; got != want {
 		t.Errorf("got error: %v, want: %v", got, want)
+	}
+	// Callers branch on the status code and the body, so both must still be readable once Query has returned.
+	var statusErr graphql.ErrResponseStatusNotOK
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("got error type %T, want graphql.ErrResponseStatusNotOK", err)
+	}
+	if got, want := statusErr.StatusCode(), http.StatusInternalServerError; got != want {
+		t.Errorf("got status code: %v, want: %v", got, want)
+	}
+	for i := 0; i < 2; i++ {
+		body, err := io.ReadAll(statusErr.Body())
+		if err != nil {
+			t.Fatalf("reading body: %v", err)
+		}
+		if got, want := string(body), "important message\n"; got != want {
+			t.Errorf("read %d: got body: %q, want: %q", i+1, got, want)
+		}
 	}
 	if q.User.Name != "" {
 		t.Errorf("got non-empty q.User.Name: %v", q.User.Name)

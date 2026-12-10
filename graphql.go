@@ -93,8 +93,10 @@ func (c *Client) do(ctx context.Context, op operationType, v any, variables map[
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		// Read the body now, because the deferred Close runs before the caller sees the error.
+		body, _ := io.ReadAll(resp.Body)
 		return ErrResponseStatusNotOK{
-			body:       resp.Body,
+			body:       body,
 			statusCode: resp.StatusCode,
 			status:     resp.Status,
 		}
@@ -147,7 +149,7 @@ func (e errors) Error() string {
 }
 
 type ErrResponseStatusNotOK struct {
-	body       io.ReadCloser
+	body       []byte
 	status     string
 	statusCode int
 }
@@ -156,8 +158,9 @@ func (e ErrResponseStatusNotOK) Error() string {
 	return fmt.Sprintf("non-200 OK status code: %s", e.status)
 }
 
+// Body returns a new reader over the response body on each call, so it can be read more than once.
 func (e ErrResponseStatusNotOK) Body() io.ReadCloser {
-	return e.body
+	return io.NopCloser(bytes.NewReader(e.body))
 }
 
 func (e ErrResponseStatusNotOK) Status() string {
